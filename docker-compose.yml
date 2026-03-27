@@ -1,0 +1,92 @@
+version: '3.8'
+
+services:
+  # MySQL数据库
+  mysql:
+    image: mysql:8.0
+    container_name: xingtuai_mysql
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: xingtuai
+      MYSQL_USER: xingtuai_user
+      MYSQL_PASSWORD: xingtuai_password
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./docs/init.sql:/docker-entrypoint-initdb.d/init.sql
+    command: --default-authentication-plugin=mysql_native_password
+
+  # Redis缓存
+  redis:
+    image: redis:7-alpine
+    container_name: xingtuai_redis
+    restart: always
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+
+  # 后端服务
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: xingtuai_backend
+    restart: always
+    ports:
+      - "8080:8080"
+    environment:
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_NAME=xingtuai
+      - DB_USERNAME=xingtuai_user
+      - DB_PASSWORD=xingtuai_password
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - COMFYUI_MOCK_MODE=true
+      - OLLAMA_MOCK_MODE=true
+    depends_on:
+      - mysql
+      - redis
+    networks:
+      - xingtuai_network
+
+  # 前端服务
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: xingtuai_frontend
+    restart: always
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    networks:
+      - xingtuai_network
+
+  # Nginx反向代理
+  nginx:
+    image: nginx:alpine
+    container_name: xingtuai_nginx
+    restart: always
+    ports:
+      - "8081:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf
+    depends_on:
+      - frontend
+      - backend
+    networks:
+      - xingtuai_network
+
+volumes:
+  mysql_data:
+  redis_data:
+
+networks:
+  xingtuai_network:
+    driver: bridge
